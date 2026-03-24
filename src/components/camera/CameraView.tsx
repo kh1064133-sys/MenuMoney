@@ -9,6 +9,7 @@ interface CameraViewProps {
 export default function CameraView({ onCapture }: CameraViewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -67,6 +68,37 @@ export default function CameraView({ onCapture }: CameraViewProps) {
     stopCamera();
   }, [onCapture, stopCamera]);
 
+  const handleGallerySelect = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
+  const handleFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      // 이미지 파일만 허용
+      if (!file.type.startsWith("image/")) {
+        setError("이미지 파일만 선택할 수 있습니다.");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        onCapture(dataUrl);
+      };
+      reader.onerror = () => {
+        setError("파일을 읽는 중 오류가 발생했습니다.");
+      };
+      reader.readAsDataURL(file);
+
+      // 같은 파일 다시 선택 가능하도록 초기화
+      e.target.value = "";
+    },
+    [onCapture]
+  );
+
   return (
     <div className="flex flex-col items-center gap-4">
       {error && (
@@ -120,30 +152,64 @@ export default function CameraView({ onCapture }: CameraViewProps) {
 
       <canvas ref={canvasRef} className="hidden" />
 
+      {/* 갤러리 파일 입력 (숨김) */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
       <div className="flex gap-3 w-full">
         {!isStreaming ? (
-          <button
-            onClick={startCamera}
-            className="flex-1 py-3 px-6 bg-blue-600 text-white rounded-xl font-medium text-base
-                       hover:bg-blue-700 active:bg-blue-800 transition-colors
-                       flex items-center justify-center gap-2"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <>
+            <button
+              onClick={startCamera}
+              className="flex-1 py-3 px-6 bg-blue-600 text-white rounded-xl font-medium text-base
+                         hover:bg-blue-700 active:bg-blue-800 transition-colors
+                         flex items-center justify-center gap-2"
             >
-              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-              <circle cx="12" cy="13" r="3" />
-            </svg>
-            카메라 열기
-          </button>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                <circle cx="12" cy="13" r="3" />
+              </svg>
+              카메라
+            </button>
+            <button
+              onClick={handleGallerySelect}
+              className="flex-1 py-3 px-6 bg-purple-600 text-white rounded-xl font-medium text-base
+                         hover:bg-purple-700 active:bg-purple-800 transition-colors
+                         flex items-center justify-center gap-2"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                <circle cx="9" cy="9" r="2" />
+                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+              </svg>
+              갤러리
+            </button>
+          </>
         ) : (
           <>
             <button
