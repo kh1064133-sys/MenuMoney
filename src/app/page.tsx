@@ -8,6 +8,8 @@ import { useOcr } from "@/hooks/useOcr";
 import { useExchangeRates } from "@/hooks/useExchangeRates";
 import { useAppStore } from "@/stores/appStore";
 import { extractPricesWithBbox } from "@/lib/priceExtractor";
+import { extractMenuNames } from "@/lib/menuExtractor";
+import { translateWithCache } from "@/services/translationService";
 import { convertCurrency } from "@/lib/exchangeRate";
 import { formatPrice, getCurrency } from "@/lib/currencies";
 import type { DetectedPrice, CaptureResult, OcrResult } from "@/types";
@@ -20,8 +22,9 @@ export default function HomePage() {
   const [detectedPrices, setDetectedPrices] = useState<DetectedPrice[]>([]);
   const [ocrResult, setOcrResult] = useState<OcrResult | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
 
-  const { recognize, isProcessing, progress, error: ocrError } = useOcr();
+  const { recognize, isProcessing, progress, error: ocrError, ocrEngine } = useOcr();
   const { exchangeRates, refresh: refreshRates } = useExchangeRates();
 
   const settings = useAppStore((s) => s.settings);
@@ -37,17 +40,17 @@ export default function HomePage() {
       setDetectedPrices([]);
       setOcrResult(null);
 
-      // OCR 실행 (bbox 데이터 포함)
-      const result = await recognize(imageDataUrl);
+      // OCR 실행 (선택된 현지 통화에 맞는 언어로 인식)
+      const result = await recognize(imageDataUrl, settings.detectCurrency);
       if (!result) return;
 
       setOcrResult(result);
 
-      // 환율이 없으면 갱신 시도
-      let rates = exchangeRates;
+      // 환율 데이터를 store에서 직접 읽기 (closure 값이 아닌 최신값)
+      let rates = useAppStore.getState().exchangeRates;
       if (!rates) {
-        await refreshRates();
-        rates = useAppStore.getState().exchangeRates;
+        // store에도 없으면 API에서 직접 가져오기
+        rates = await refreshRates();
       }
 
       // 라인별 가격 추출 + bbox 매칭
@@ -76,7 +79,48 @@ export default function HomePage() {
         };
       });
 
-      setDetectedPrices(prices);
+      // 메뉴 이름 추출 (가격 옆 텍스트)
+      const pricesWithMenu = extractMenuNames(prices, result.lines);
+      setDetectedPrices(pricesWithMenu);
+
+      // 메뉴 이름 번역 (한국어가 아닌 경우에만)
+      const menuNames = pricesWithMenu
+        .map((p) => p.menuName)
+        .filter((n): n is string => !!n && n.length > 0);
+
+      if (menuNames.length > 0 && settings.homeCurrency === "KRW") {
+        setIsTranslating(true);
+        try {
+          const translations = await translateWithCache(menuNames);
+          const translationMap = new Map<string, string>();
+          translations.forEach((t) => {
+            if (t.success) translationMap.set(t.original, t.translated);
+          });
+
+          const translatedPrices = pricesWithMenu.map((p) => {
+            if (p.menuName && translationMap.has(p.menuName)) {
+              return { ...p, translatedName: translationMap.get(p.menuName)! };
+            }
+            return p;
+          });
+          setDetectedPrices(translatedPrices);
+
+          // 히스토리에 번역 포함 저장
+          const captureResult: CaptureResult = {
+            imageDataUrl,
+            detectedPrices: translatedPrices,
+            ocrFullText: result.text,
+            ocrResult: result,
+            timestamp: Date.now(),
+          };
+          addToHistory(captureResult);
+          setIsTranslating(false);
+          return; // 번역 포함 저장 완료
+        } catch (e) {
+          console.error("[Translation] 번역 실패:", e);
+          setIsTranslating(false);
+        }
+      }
 
       // 히스토리에 추가
       const captureResult: CaptureResult = {
@@ -88,7 +132,7 @@ export default function HomePage() {
       };
       addToHistory(captureResult);
     },
-    [recognize, settings, exchangeRates, refreshRates, addToHistory]
+    [recognize, settings, refreshRates, addToHistory]
   );
 
   const handleRetake = () => {
@@ -217,6 +261,20 @@ export default function HomePage() {
               </div>
             )}
 
+            {/* OCR 엔진 표시 */}
+            {ocrEngine && !isProcessing && detectedPrices.length > 0 && (
+              <div className="flex items-center gap-1.5 px-1 text-xs text-gray-400">
+                <span>{ocrEngine === "vision" ? "🔍 Google Vision" : "📝 Tesseract"}</span>
+                <span>· {detectedPrices.length}개 가격 감지</span>
+                {isTranslating && (
+                  <span className="text-blue-500 animate-pulse">· 번역 중...</span>
+                )}
+                {!isTranslating && detectedPrices.some(p => p.translatedName) && (
+                  <span className="text-green-500">· 번역 완료</span>
+                )}
+              </div>
+            )}
+
             {/* OCR 에러 */}
             {ocrError && (
               <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700">
@@ -251,12 +309,9 @@ export default function HomePage() {
                   className="bg-white rounded-xl border border-gray-200 p-4"
                 >
                   <div className="flex items-center gap-3 mb-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.imageDataUrl}
-                      alt="촬영"
-                      className="w-16 h-16 object-cover rounded-lg"
-                    />
+                    <div className="w-16 h-16 bg-blue-50 rounded-lg flex items-center justify-center text-2xl">
+                      💱
+                    </div>
                     <div>
                       <p className="text-sm font-medium text-gray-700">
                         {item.detectedPrices.length}개 가격 감지

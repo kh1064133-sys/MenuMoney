@@ -12,8 +12,10 @@ export function useExchangeRates() {
     try {
       const rates = await fetchExchangeRates("USD");
       setExchangeRates(rates);
+      return rates;
     } catch (err) {
       console.error("환율 갱신 실패:", err);
+      return null;
     }
   }, [setExchangeRates]);
 

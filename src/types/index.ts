@@ -23,6 +23,8 @@ export interface DetectedPrice {
   convertedAmount: number; // 변환된 금액
   targetCurrency: string;  // 변환 대상 통화 코드
   confidence: number;     // OCR 신뢰도 (0~1)
+  menuName?: string;       // 추출된 메뉴 이름 (원본 언어)
+  translatedName?: string; // 번역된 메뉴 이름 (한국어)
   // 이미지 위 위치 (overlay 표시용)
   bbox?: {
     x: number;
@@ -61,11 +63,18 @@ export interface AppSettings {
   autoDetect: boolean;     // 통화 자동 감지 여부
 }
 
-// 촬영 결과
+// 촬영 결과 (메모리에서 사용 - 이미지 포함)
 export interface CaptureResult {
   imageDataUrl: string;         // 촬영된 이미지 (base64 data URL)
   detectedPrices: DetectedPrice[];
   ocrFullText: string;          // 전체 OCR 텍스트
   ocrResult?: OcrResult;        // OCR 상세 결과 (bbox 포함)
+  timestamp: number;
+}
+
+// 히스토리 저장용 (localStorage - 이미지 제외, 텍스트만)
+export interface HistoryItem {
+  detectedPrices: Omit<DetectedPrice, "bbox">[]; // bbox 제외한 가격 정보
+  ocrFullText: string;          // 전체 OCR 텍스트
   timestamp: number;
 }
